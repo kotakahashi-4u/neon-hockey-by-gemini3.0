@@ -341,7 +341,8 @@
             difficulty: 'normal',
             pucks: [],
             cameraShake: 0,
-            baseCameraPos: new THREE.Vector3(0, 100, 100)
+            baseCameraPos: new THREE.Vector3(0, 100, 100),
+            isMobile: false
         };
 
         // --- Audio ---
@@ -813,7 +814,10 @@
                 puck.velocity.multiplyScalar(CONFIG.paddleRestitution);
                 
                 const speed = puck.velocity.length();
-                if (speed > 3.5) puck.velocity.multiplyScalar(3.5 / speed); 
+                // Speed Clamping (Min/Max)
+                // Mobile speed adjustment (30% slower: 3.5 * 0.7 = 2.45 -> approx 2.5)
+                const maxSpeed = state.isMobile ? 2.5 : 3.5;
+                if (speed > maxSpeed) puck.velocity.multiplyScalar(maxSpeed / speed);
                 
                 playSound('hit');
                 spawnParticles(puck.mesh.position, 0xffff00);
@@ -952,9 +956,11 @@
             if (aspect < 1.0) {
                 // Portrait (Mobile) - Closer zoom, but high enough to see paddles
                 state.baseCameraPos.set(0, 180, 80); 
+                state.isMobile = true;
             } else {
                 // Landscape (Desktop) - Zoomed in closer to use vertical space
                 state.baseCameraPos.set(0, 120, 85); 
+                state.isMobile = false;
             }
             camera.position.copy(state.baseCameraPos);
             camera.lookAt(0, 0, 0);
