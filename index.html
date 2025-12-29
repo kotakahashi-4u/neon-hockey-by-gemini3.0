@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>NEON HYPER HOCKEY 3D - v6 (Mobile Fix)</title>
+    <title>NEON HYPER HOCKEY 3D - v7 (Corner Fix)</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #020202; font-family: 'Segoe UI', sans-serif; user-select: none; touch-action: none; }
         canvas { display: block; }
         
         /* --- UI Layer (HUD Style) --- */
         #ui-layer {
-            position: fixed; /* Changed to fixed for stability */
+            position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
             pointer-events: none;
             display: flex;
@@ -104,7 +104,7 @@
 
         /* Pause Menu Overlay */
         #pause-menu {
-            position: fixed; /* Changed to fixed */
+            position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
             background: rgba(0, 0, 0, 0.85);
             backdrop-filter: blur(15px);
@@ -128,7 +128,7 @@
 
         /* Start / Menu Screen */
         #menu-screen {
-            position: fixed; /* Changed to fixed to cover full screen reliably on mobile */
+            position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
             width: 100%; height: 100%;
             background: radial-gradient(circle at center, #1a1a1a 0%, #000000 100%);
@@ -233,27 +233,17 @@
             text-shadow: 0 0 50px rgba(255,255,255,0.8);
             width: 100%;
         }
-
-        @keyframes float {
-            0%, 100% { transform: translateY(0); }
-            50% { transform: translateY(-10px); }
-        }
         
-        /* Mobile Improvements */
         @media (max-width: 800px) {
             h1 { font-size: 40px; }
             .subtitle { font-size: 10px; }
-            
-            /* Larger HUD for Mobile */
             .hud-top { padding: 15px 20px; }
             .score-box { font-size: 50px; width: 60px; }
             .score-divider { font-size: 30px; }
             .pause-btn-container { width: 60px; height: 60px; }
             .pause-icon { width: 22px; height: 24px; }
-            
             button { padding: 20px 30px; font-size: 16px; width: 80%; max-width: 300px; margin-bottom: 10px; }
             .btn-group { flex-direction: column; align-items: center; gap: 10px; }
-            
             #message { font-size: 80px; }
         }
     </style>
@@ -272,15 +262,12 @@
     <!-- HUD Layer -->
     <div id="ui-layer">
         <div class="hud-top">
-            <!-- Left spacer for balance if needed, or maybe a logo later -->
             <div style="width: 50px;"></div>
-
             <div class="score-container">
                 <div class="score-box p-score" id="score-player">0</div>
                 <div class="score-divider">-</div>
                 <div class="score-box e-score" id="score-enemy">0</div>
             </div>
-
             <div class="pause-btn-container" id="pause-btn" onclick="togglePause()">
                 <div class="pause-icon">
                     <div class="pause-bar"></div>
@@ -306,7 +293,6 @@
     <div id="menu-screen">
         <h1>Neon Hockey</h1>
         <div class="subtitle">CYBERNETIC SPORTS SIMULATION</div>
-        
         <div style="margin-bottom: 15px; color:#fff; letter-spacing: 2px; font-size:12px;">SELECT DIFFICULTY</div>
         <div class="btn-group">
             <button class="mode-easy" onclick="startGame('easy')">Beginner</button>
@@ -334,9 +320,10 @@
             puckRadius: 2.5,
             paddleRadius: 3.5,
             wallRestitution: 0.9,
-            paddleRestitution: 1.1, // Reduced restitution for milder speed (was 1.3)
-            friction: 0.990, // Increased friction slightly for better control (was 0.994)
-            winScore: 7
+            paddleRestitution: 1.1,
+            friction: 0.990,
+            winScore: 7,
+            cornerCut: 8 // Size of the corner cut to prevent sticking
         };
 
         const AI_LEVELS = {
@@ -466,14 +453,48 @@
             return mesh;
         }
 
-        // Side Walls
-        createWall(2, 3, CONFIG.tableHeight, -CONFIG.tableWidth/2 - 1, 0, neonMatBlue); 
-        createWall(2, 3, CONFIG.tableHeight, CONFIG.tableWidth/2 + 1, 0, neonMatBlue); 
+        // --- CORNER WALLS (Prevent Stuck) ---
+        function createCornerWalls() {
+            const size = CONFIG.cornerCut * 1.5; // Visual size length
+            const dist = (CONFIG.tableWidth/2 + CONFIG.tableHeight/2) - CONFIG.cornerCut; 
+            
+            const thickness = 2;
+            const geo = new THREE.BoxGeometry(size, 2, thickness);
+            
+            // 4 Corners
+            const corners = [
+                { x: -CONFIG.tableWidth/2, z: -CONFIG.tableHeight/2, rot: Math.PI/4, mat: neonMatBlue }, // Top-Left
+                { x: CONFIG.tableWidth/2, z: -CONFIG.tableHeight/2, rot: -Math.PI/4, mat: neonMatBlue }, // Top-Right
+                { x: -CONFIG.tableWidth/2, z: CONFIG.tableHeight/2, rot: -Math.PI/4, mat: neonMatBlue }, // Bot-Left
+                { x: CONFIG.tableWidth/2, z: CONFIG.tableHeight/2, rot: Math.PI/4, mat: neonMatBlue }  // Bot-Right
+            ];
 
-        // End Walls
-        const wallW = (CONFIG.tableWidth - CONFIG.goalWidth) / 2;
+            corners.forEach(c => {
+                // Offset calculation to place the 45deg wall correctly
+                // We want to cut the corner by CONFIG.cornerCut
+                // Shift inwards
+                const offsetX = (c.x > 0 ? -1 : 1) * (CONFIG.cornerCut/2);
+                const offsetZ = (c.z > 0 ? -1 : 1) * (CONFIG.cornerCut/2);
+                
+                const mesh = new THREE.Mesh(geo, c.mat);
+                mesh.rotation.y = c.rot;
+                // Simple positioning approx
+                mesh.position.set(c.x + offsetX, 1, c.z + offsetZ);
+                tableGroup.add(mesh);
+            });
+        }
+        createCornerWalls();
+
+        // Side Walls
+        createWall(2, 3, CONFIG.tableHeight - CONFIG.cornerCut*2, -CONFIG.tableWidth/2 - 1, 0, neonMatBlue); 
+        createWall(2, 3, CONFIG.tableHeight - CONFIG.cornerCut*2, CONFIG.tableWidth/2 + 1, 0, neonMatBlue); 
+
+        // End Walls (adjusted for corners)
+        const wallW = (CONFIG.tableWidth - CONFIG.goalWidth) / 2 - CONFIG.cornerCut;
+        // Top (Enemy)
         createWall(wallW, 3, 2, -wallW/2 - CONFIG.goalWidth/2, -CONFIG.tableHeight/2 - 1, neonMatRed);
         createWall(wallW, 3, 2, wallW/2 + CONFIG.goalWidth/2, -CONFIG.tableHeight/2 - 1, neonMatRed);
+        // Bottom (Player)
         createWall(wallW, 3, 2, -wallW/2 - CONFIG.goalWidth/2, CONFIG.tableHeight/2 + 1, neonMatBlue);
         createWall(wallW, 3, 2, wallW/2 + CONFIG.goalWidth/2, CONFIG.tableHeight/2 + 1, neonMatBlue);
 
@@ -601,10 +622,71 @@
         }, {passive: false});
 
         // --- Logic ---
-        function checkStuck(puck) {
-            if (puck.velocity.lengthSq() < 0.0001 && state.isPlaying) {
-                 puck.velocity.x += (Math.random() - 0.5) * 0.05;
-                 puck.velocity.z += (Math.random() - 0.5) * 0.05;
+        function checkCornerCollision(puck) {
+            // Corner Cut Collision Logic (45 deg walls)
+            const x = puck.mesh.position.x;
+            const z = puck.mesh.position.z;
+            const r = CONFIG.puckRadius;
+            const cut = CONFIG.cornerCut;
+            const W2 = CONFIG.tableWidth / 2;
+            const H2 = CONFIG.tableHeight / 2;
+            
+            // Normal vectors for 4 corners (normalized)
+            const nInvSqrt2 = 0.7071; // 1/sqrt(2)
+
+            // 1. Bottom-Right (+x, +z)
+            // Line: x + z = (W2 + H2) - cut*sqrt(2) ? No, simpler approx:
+            // Check distance to the diagonal line connecting (W2-cut, H2) and (W2, H2-cut)
+            // Equation: x + z > Limit
+            // Limit approx: W2 + H2 - cut
+            if (x > 0 && z > 0) {
+                if (x + z > (W2 + H2 - cut) - r) {
+                    // Reflect velocity against (-1, -1)
+                    const dot = puck.velocity.x * -nInvSqrt2 + puck.velocity.z * -nInvSqrt2;
+                    puck.velocity.x -= 2 * dot * -nInvSqrt2;
+                    puck.velocity.z -= 2 * dot * -nInvSqrt2;
+                    // Push out
+                    const overlap = (x + z) - ((W2 + H2 - cut) - r);
+                    puck.mesh.position.x -= overlap * nInvSqrt2;
+                    puck.mesh.position.z -= overlap * nInvSqrt2;
+                    playSound('wall');
+                }
+            }
+            // 2. Bottom-Left (-x, +z)
+            else if (x < 0 && z > 0) {
+                 if (-x + z > (W2 + H2 - cut) - r) {
+                    const dot = puck.velocity.x * nInvSqrt2 + puck.velocity.z * -nInvSqrt2;
+                    puck.velocity.x -= 2 * dot * nInvSqrt2;
+                    puck.velocity.z -= 2 * dot * -nInvSqrt2;
+                    const overlap = (-x + z) - ((W2 + H2 - cut) - r);
+                    puck.mesh.position.x += overlap * nInvSqrt2;
+                    puck.mesh.position.z -= overlap * nInvSqrt2;
+                    playSound('wall');
+                 }
+            }
+            // 3. Top-Right (+x, -z)
+            else if (x > 0 && z < 0) {
+                 if (x - z > (W2 + H2 - cut) - r) {
+                    const dot = puck.velocity.x * -nInvSqrt2 + puck.velocity.z * nInvSqrt2;
+                    puck.velocity.x -= 2 * dot * -nInvSqrt2;
+                    puck.velocity.z -= 2 * dot * nInvSqrt2;
+                    const overlap = (x - z) - ((W2 + H2 - cut) - r);
+                    puck.mesh.position.x -= overlap * nInvSqrt2;
+                    puck.mesh.position.z += overlap * nInvSqrt2;
+                    playSound('wall');
+                 }
+            }
+            // 4. Top-Left (-x, -z)
+            else if (x < 0 && z < 0) {
+                 if (-x - z > (W2 + H2 - cut) - r) {
+                    const dot = puck.velocity.x * nInvSqrt2 + puck.velocity.z * nInvSqrt2;
+                    puck.velocity.x -= 2 * dot * nInvSqrt2;
+                    puck.velocity.z -= 2 * dot * nInvSqrt2;
+                    const overlap = (-x - z) - ((W2 + H2 - cut) - r);
+                    puck.mesh.position.x += overlap * nInvSqrt2;
+                    puck.mesh.position.z += overlap * nInvSqrt2;
+                    playSound('wall');
+                 }
             }
         }
 
@@ -654,13 +736,16 @@
             // Pucks
             state.pucks.forEach(puck => {
                 puck.velocity.multiplyScalar(CONFIG.friction);
-                checkStuck(puck);
+                // checkStuck(puck); // Removed old anti-stuck
+                checkCornerCollision(puck); // Added physical corner check
+
                 puck.mesh.position.add(puck.velocity);
 
                 const pRad = CONFIG.puckRadius;
                 const halfW = CONFIG.tableWidth/2;
                 const halfH = CONFIG.tableHeight/2;
 
+                // Side Walls
                 if (puck.mesh.position.x > halfW - pRad) {
                     puck.mesh.position.x = halfW - pRad;
                     puck.velocity.x *= -CONFIG.wallRestitution;
@@ -676,6 +761,7 @@
 
                 const goalLimit = CONFIG.goalWidth / 2;
                 
+                // End Walls
                 if (puck.mesh.position.z > halfH - pRad) {
                     if (Math.abs(puck.mesh.position.x) < goalLimit) {
                         handleGoal('cpu', puck);
@@ -727,7 +813,7 @@
                 puck.velocity.multiplyScalar(CONFIG.paddleRestitution);
                 
                 const speed = puck.velocity.length();
-                if (speed > 3.5) puck.velocity.multiplyScalar(3.5 / speed); // Reduced max speed cap (was 4.5)
+                if (speed > 3.5) puck.velocity.multiplyScalar(3.5 / speed); 
                 
                 playSound('hit');
                 spawnParticles(puck.mesh.position, 0xffff00);
